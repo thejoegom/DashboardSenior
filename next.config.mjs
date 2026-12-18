@@ -8,25 +8,24 @@
  * `script-src 'self'` estricta rompería la hidratación). Ver la función
  * `buildCsp()` en el middleware para la política completa.
  *
- * HSTS: se usa el dominio default de Railway (`*.up.railway.app`), que es un
- * dominio COMPARTIDO entre proyectos. Por eso NO se envían `preload` ni
- * `includeSubDomains` (afectarían a otros tenants de `*.up.railway.app`).
- * Cuando exista un DOMINIO PROPIO (p. ej. `admin.senior-ia.mx`), re-activar:
- *   `max-age=63072000; includeSubDomains; preload`
- * y registrar el dominio en hstspreload.org.
+ * HSTS: en Dokploy se despliega bajo dominio propio (p. ej. admin.senior-ia.mx),
+ * por lo que se envía `max-age=63072000; includeSubDomains`. `preload` queda
+ * pendiente hasta registrar el dominio en hstspreload.org (es irreversible a
+ * corto plazo). Si se usara un dominio compartido/genérico (p. ej. `*.sslip.io`),
+ * quitar `includeSubDomains`.
  */
 
 /**
  * Orígenes permitidos para invocar Server Actions (anti-CSRF de Next.js).
  * El valor por defecto es "same-origin". Aquí se lista el entorno local y se
- * deja un TODO claro para producción.
+ * deja un TODO claro para el hostname público de Dokploy.
  */
 const ALLOWED_ACTION_ORIGINS = [
   "http://localhost:3000",
-  "web-production-1c381.up.railway.app",
-  // Nota: Next.js 14.2 compara el `host` del header `Origin` (SIN protocolo),
-  // por eso las entradas van como hostname (sin "https://").
-  // Al llegar el DOMINIO PROPIO (p. ej. admin.senior-ia.mx), agregar su hostname.
+  // TODO(Dokploy): agregar aquí el hostname público real del servicio `web`
+  // (SIN protocolo), p. ej. "admin.senior-ia.mx". Next.js 14.2 compara el
+  // `host` del header `Origin`. Con Traefik preservando el Host, same-origin
+  // ya funciona; este listado cubre proxys que reescriben el Host.
 ];
 
 /** @type {import('next').NextConfig} */
@@ -41,10 +40,10 @@ const nextConfig = {
         headers: [
           {
             key: "Strict-Transport-Security",
-            // Sin `includeSubDomains` ni `preload`: dominio compartido de
-            // Railway (*.up.railway.app). Re-activar ambos al tener DOMINIO
-            // PROPIO (ver nota al inicio del archivo).
-            value: "max-age=63072000",
+            // Dominio propio en Dokploy. Confirmar que TODOS los subdominios
+            // sirven HTTPS antes de mantener `includeSubDomains`; `preload`
+            // se agrega solo tras registrar el dominio en hstspreload.org.
+            value: "max-age=63072000; includeSubDomains",
           },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },

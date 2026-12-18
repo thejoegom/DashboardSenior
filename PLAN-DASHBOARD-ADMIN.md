@@ -31,7 +31,7 @@ Tiene dos "arquetipos" de personalidad/voz que el usuario elige:
 | Base de datos | Supabase (Postgres) |
 | Almacenamiento de audio | Cloudinary |
 | Monitoreo | Bot de Telegram (créditos, reportes, feedback) |
-| Despliegue | Railway |
+| Despliegue | Dokploy |
 
 El pipeline principal de llamadas usa un **agente de ElevenLabs Conversational AI**
 (STT + LLM + TTS resueltos por ElevenLabs); este backend es el **backend de soporte**
@@ -62,7 +62,7 @@ Twilio y ElevenLabs.
   **confirmación de email obligatoria** + **MFA Email OTP** (segundo factor). El
   **signup público queda deshabilitado**; los admins se crean únicamente vía service
   role. El rol `admin` se verifica en el servidor (claim `app_metadata` + middleware).
-- **Despliegue**: Railway, servicio aparte (worker persistente → `setInterval` válido
+- **Despliegue**: Dokploy, servicio aparte (worker persistente → `setInterval` válido
   para el sync y la purga).
 - **Alcance**: lectura + acciones admin (resolver quejas/alertas, editar usuarios,
   gestionar cuidadores/contratantes).
@@ -99,7 +99,7 @@ Twilio y ElevenLabs.
   `anon` key se expone al navegador; el navegador solo habla con el servidor.
 - El rol `admin` se verifica en el **servidor** en **cada** operación (middleware +
   cada acción), vía claim en `app_metadata`. Un redirect en el cliente no es seguridad.
-- Railway corre **dos procesos**: la app Next.js y un **worker** (cron de sync de
+- Dokploy corre **dos Applications**: la app Next.js y un **worker** (cron de sync de
   llamadas/mensajes + purga de `logs`).
 
 ---
@@ -110,7 +110,7 @@ Twilio y ElevenLabs.
 
 ### a) Logger estructurado → tabla `logs`
 - Nuevo `src/services/logger.js`: `log(servicio, nivel, mensaje, contexto)`.
-  - Escribe en Supabase **y** mantiene `console.*` (para los logs de Railway).
+  - Escribe en Supabase **y** mantiene `console.*` (para los logs del contenedor).
 - Sustituir progresivamente los `console.error` críticos (rutas ElevenLabs, WhatsApp,
   emergency, scheduler, monitor) por llamadas al logger.
 - **Redacción antes de persistir**: `logger.js` elimina **PII** (teléfonos → últimos 4
@@ -204,7 +204,7 @@ CREATE INDEX auditoria_admin_entidad_idx  ON public.auditoria_admin (entidad);
 
 ## 7. Captura de llamadas y mensajes (desde el dashboard, sin tocar el backend de voz)
 
-- **Job de sync** (worker en Railway, `setInterval` cada 5 min): consulta
+- **Job de sync** (worker en Dokploy, `setInterval` cada 5 min): consulta
   `GET /2010-04-01/Accounts/{SID}/Calls.json` de Twilio y hace *upsert* en `llamadas`
   por `twilio_call_sid`, uniendo `from`/`to` contra `usuarios.telefono_whatsapp`
   (normalizado a E.164). El sync es **incremental** (cursor por `StartTime >`),
@@ -245,20 +245,20 @@ CREATE INDEX auditoria_admin_entidad_idx  ON public.auditoria_admin (entidad);
    `console.error` clave).
 2. **Scaffold + auth dura**: Next.js + shadcn + Supabase Auth (confirmación de email,
    MFA Email OTP, signup off, claims de rol, middleware, RLS).
-3. **Worker de sync** (Railway) Twilio→`llamadas` + mensajes WhatsApp + transcripts +
+3. **Worker de sync** (Dokploy) Twilio→`llamadas` + mensajes WhatsApp + transcripts +
    tabla `auditoria_admin`.
 4. **Módulos de lectura**: KPIs, usuarios, llamadas, feedback, créditos, logs,
    auditoría.
 5. **Acciones admin**: resolver feedback/alertas, editar usuarios, gestionar
    cuidadores/contratantes, con validación `zod` + anti-IDOR + escritura en auditoría.
 6. **Hardening + deploy + docs**: headers CSP/HSTS, rate-limit, cifrado a nivel de
-   columna, Railway, variables de entorno, actualizar `CLAUDE.md`.
+   columna, Dokploy, variables de entorno, actualizar `CLAUDE.md`.
 
 ---
 
 ## 10. Despliegue y variables de entorno
 
-- **Dashboard**: Railway (servicio aparte), con dos procesos: app Next.js + worker.
+- **Dashboard**: Dokploy (dos Applications), con app Next.js + worker.
 - **Variables** (dashboard):
   - `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (solo servidor)
   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` (solo servidor)

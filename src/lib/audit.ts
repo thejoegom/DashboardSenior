@@ -31,7 +31,7 @@ function parseIp(raw: string | null | undefined): string | null {
   return isIP(candidate) !== 0 ? candidate : null;
 }
 
-/** IP del cliente, desde los headers de proxy (Railway/Vercel). */
+/** IP del cliente, desde los headers de proxy (Dokploy/Traefik/Vercel). */
 export async function getClientIp(): Promise<string | null> {
   const h = await headers();
   return parseIp(h.get("x-forwarded-for") ?? h.get("x-real-ip"));

@@ -1,5 +1,5 @@
 /**
- * Punto de entrada del worker de sync (Railway: `npm run worker`).
+ * Punto de entrada del worker de sync (Dokploy: `npm run worker`).
  *
  * - Carga `.env` (proceso Node independiente, no pasa por Next).
  * - Ejecuta una sincronización inmediata al arrancar y luego cada
@@ -42,7 +42,7 @@ async function main(): Promise<void> {
     }, PURGE_INTERVAL_MS);
   }
 
-  // Manejo de señales para cierre limpio en Railway.
+  // Manejo de señales para cierre limpio en contenedor (Dokploy/Docker).
   const shutdown = (signal: string) => {
     console.log(`[worker] Señal ${signal} recibida; cerrando...`);
     process.exit(0);

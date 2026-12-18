@@ -1,7 +1,7 @@
 # CLAUDE.md — Guía operativa (Dashboard Senior-IA)
 
 > Instrucciones para correr, construir, desplegar y configurar el dashboard.
-> Fuente de verdad de configuración **manual** de Supabase / Railway / GitHub.
+> Fuente de verdad de configuración **manual** de Supabase / Dokploy / GitHub.
 > Complementa a `SECURITY.md` (cumplimiento) y `supabase/README.md` (migraciones).
 
 ---
@@ -10,7 +10,7 @@
 
 Next.js 14 (App Router) + TypeScript + Tailwind + shadcn/ui + Recharts.
 Auth Supabase (admins nominados, email confirmado, MFA TOTP, signup off).
-Despliegue Railway con **dos procesos**: `web` (Next) y `worker` (sync).
+Despliegue Dokploy con **dos Applications**: `web` (Next) y `worker` (sync).
 
 ---
 
@@ -68,8 +68,9 @@ Copiar de `.env.example` (completo). Clasificación:
   rehash** de toda la tabla y una ventana coordinada; alertar en operación si el
   worker emite el warning de supresión desactivada.
 - (opcionales de cookie) `COOKIE_DOMAIN`, `COOKIE_SECURE`
-  - **`COOKIE_DOMAIN` debe quedar VACÍO** con el dominio default de Railway
-    (`*.up.railway.app`): cookies host-only. `COOKIE_SECURE=true`.
+  - Recomendado en Dokploy: **`COOKIE_DOMAIN` vacío** (cookies host-only) y
+    `COOKIE_SECURE=true`. Solo setear `COOKIE_DOMAIN=.tudominio` si se
+    necesitan cookies compartidas entre subdominios.
 
 > El borrado definitivo de usuarios (migración `0011`) introduce **solo**
 > `ANONYMIZATION_PEPPER`; el resto de secretos ya existían. No inventar
@@ -77,33 +78,33 @@ Copiar de `.env.example` (completo). Clasificación:
 
 ---
 
-## 4. Despliegue en Railway (dos servicios)
+## 4. Despliegue en Dokploy (dos Applications)
 
-Railway corre **dos servicios** desde este mismo repo:
+Dokploy corre **dos Applications** desde este mismo repo usando el mismo
+`Dockerfile` multi-stage:
 
-| Servicio | Start command | Puerto | Healthcheck |
-|---|---|---|---|
-| `web` (Next) | `npm run start` | `$PORT` | `/api/health` |
-| `worker` (sync) | `npm run worker` | — | — |
+| Application | Build Stage | Start command | Puerto | Healthcheck |
+|---|---|---|---|---|
+| `web` (Next) | `web` (o vacío, es el final) | `npm run start` | `3000` | `/api/health` |
+| `worker` (sync) | `worker` | `npm run worker` | — | — |
 
-Configuración:
+Configuración manual en Dokploy:
 
-1. Crear dos servicios en el proyecto Railway apuntando a este repo.
-2. **`web`**: usar `railway.json` (build NIXPACKS + `npm run build`; start
-   `npm run start`; healthcheck `/api/health`). El `Procfile` declara ambos
-   procesos (`web`, `worker`); Railway/Nixpacks lo respeta.
-3. **`worker`**: start command `npm run worker` (o `worker` si se usa Procfile).
-   **No** expone puerto; asegurar que Railway no le asigne healthcheck HTTP.
-4. Configurar **todas** las variables de entorno de §3 (Railway → Variables),
-   con los valores reales. Marcar como secretos las server-side.
-5. **IMPORTANTE** — antes del primer deploy en prod, editar:
-   - `next.config.mjs` → `allowedOrigins` con el dominio real
-     `https://<app>.up.railway.app` (reemplazar `<app>` por el nombre del
-     servicio).
-6. Railway hace `npm run build` en deploy; si el build falla, revisar que
-   `NEXT_PUBLIC_SUPABASE_URL` esté definida (aunque `next build` no la exige,
-   evita sorpresas).
-7. **`ANONYMIZATION_PEPPER` (0011)**: definir el **mismo valor** en las
+1. Crear un proyecto y dos **Applications** apuntando a este repo (GitHub).
+   Build Type = **Dockerfile**, Dockerfile Path = `Dockerfile`, Context = `.`.
+   - `web`: Docker Build Stage = `web` (o vacío), dominio con Let's Encrypt
+     apuntando al puerto `3000` y healthcheck `/api/health`.
+   - `worker`: Docker Build Stage = `worker`, **sin dominio**, sin puerto ni
+     healthcheck HTTP; política de reinicio `always`/`unless-stopped`.
+2. **Build Time Arguments** (pestaña Environment, solo app `web`):
+   `NEXT_PUBLIC_SUPABASE_URL` — Next la incrusta en el bundle cliente durante
+   `npm run build`. Debe estar también en Environment (runtime) de `web`.
+   **No** pasar secretos como build args (quedan en el historial de la imagen).
+3. **Environment** (runtime) en ambas apps: todas las variables de §3 con los
+   valores reales. Marcar como secretas las server-side. El worker solo
+   necesita Supabase, Twilio/ElevenLabs, `WORKER_*` y `ANONYMIZATION_PEPPER`,
+   pero replicar el resto no estorba.
+4. **`ANONYMIZATION_PEPPER` (0011)**: definir el **mismo valor** en las
    variables de los servicios `web` y `worker` (mínimo 32 caracteres
    aleatorios; p. ej. `openssl rand -base64 48`). Reiniciar ambos servicios
    tras cambiarlo. Si difieren, el worker no reconocerá las supresiones del
@@ -111,17 +112,32 @@ Configuración:
    `public.telefonos_suprimidos`. El worker emite un warning cuando la supresión
    está desactivada: generar una **alerta operativa obligatoria** y no operar
    producción sin pepper/tabla/BYPASSRLS verificados.
+5. **IMPORTANTE** — antes del primer deploy en prod, editar
+   `next.config.mjs` → `ALLOWED_ACTION_ORIGINS` con el hostname público real
+   del servicio `web` (sin `https://`, p. ej. `admin.senior-ia.mx`) y
+   re-desplegar. Traefik debe preservar el header `Host`. El hostname de
+   Railway fue eliminado.
+6. **Healthcheck**: el stage `web` incluye `HEALTHCHECK` Docker contra
+   `/api/health`; configurar el mismo path en Dokploy. El worker no expone
+   puerto.
+7. **Logs/operación**: los `console.*` salen a los logs del contenedor (UI de
+   Dokploy / `docker logs`). Configurar rotación de logs del daemon Docker
+   (`json-file` con `max-size`/`max-file`) y monitorear el worker
+   (`WORKER_SYNC_INTERVAL_MS`, warning de supresión desactivada). Ver
+   `SECURITY.md` para retención.
+8. **Railway (legacy)**: `railway.json` y `Procfile` se conservan solo para
+   rollback durante el cutover; eliminarlos cuando Dokploy lleve ~48 h estable.
 
-> **Decisión (dominio por ahora)**: NO hay dominio propio aún; se usa el
-> dominio default de Railway (`*.up.railway.app`). Por eso:
-> - **HSTS sin `preload` ni `includeSubDomains`** (dominio compartido);
->   `max-age=63072000` sí se mantiene. Ver `next.config.mjs`.
-> - **Cookies host-only**: `COOKIE_DOMAIN` vacío (sin `Domain=`).
-> - `COOKIE_SECURE=true` (Railway sirve HTTPS).
+> **Dominio propio en Dokploy**: HSTS `max-age=63072000; includeSubDomains`
+> (sin `preload` hasta registrar el dominio en hstspreload.org; si se usa un
+> dominio genérico compartido, quitar `includeSubDomains`). Cookies host-only
+> con `COOKIE_DOMAIN` vacío y `COOKIE_SECURE=true` (Dokploy/Traefik sirve
+> HTTPS). Ver `next.config.mjs`.
 >
-> **Re-evaluar al tener dominio propio** (p. ej. `admin.senior-ia.mx`):
-> re-activar `includeSubDomains` + `preload` en HSTS, setear
-> `COOKIE_DOMAIN=.senior-ia.mx`, y actualizar `allowedOrigins`.
+> **Cutover**: desplegar primero en Dokploy con dominio temporal/staging,
+> probar login+MFA, server actions, PDF, healthcheck y logs del worker, luego
+> cambiar DNS (TTL bajo). Rollback = repuntar DNS a Railway (misma BD
+> Supabase, sin datos locales que migrar).
 
 ---
 
@@ -231,7 +247,7 @@ repo):
 - [ ] **Logs del worker**: confirmar que los warnings de normalización
       enmascaran los teléfonos (`***1234`), que no hay números completos y que
       no aparece el warning de supresión desactivada. Revisar también los
-      errores de Supabase/Twilio y la retención de logs de Railway.
+      errores de Supabase/Twilio y la retención de logs de Dokploy/Docker.
 - [ ] **Tablas opcionales**: la previsualización consulta `historia_vida` y
       `whatsapp_mensajes`; si no existen, el borrado desde la UI no estará
       disponible. Confirmar `0009` y el esquema base antes de habilitar el
@@ -282,7 +298,7 @@ Plan de mitigación mientras tanto:
 ## 8. Rate limiting (limitación conocida)
 
 `src/lib/rate-limit.ts` usa un **almacén en memoria** (por instancia). En
-Railway con **múltiples réplicas** de `web`, el límite no es global. Mejora
+Dokploy con **múltiples réplicas** de `web`, el límite no es global. Mejora
 recomendada para producción multi-instancia: **Upstash Redis** con
 `@upstash/ratelimit` (sliding window), manteniendo la misma interfaz de
 funciones (`guardLogin`, `recordLoginFailure`, etc.) para no tocar
@@ -299,6 +315,8 @@ src/lib/anonymization.ts   # hash HMAC del teléfono + maskTelefono (servidor/wo
 src/middleware.ts          # sesión + rol admin + CSP con nonce
 src/actions/auth.ts        # login/MFA/logout (integra rate limiting)
 next.config.mjs            # headers estáticos + allowedOrigins
+Dockerfile                 # multi-stage: targets `web` y `worker` (Dokploy)
+.dockerignore              # excluye secretos, docs y artefactos del contexto
 supabase/migrations/       # 0001–0011 (0008 = cifrado; 0011 = borrado definitivo)
 src/components/usuarios/   # incluye eliminar-usuario-dialog.tsx (borrado 0011)
 .github/workflows/ci.yml   # lint + typecheck + build + audit

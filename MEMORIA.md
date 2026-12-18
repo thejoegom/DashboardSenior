@@ -44,8 +44,8 @@ encima de Supabase, Twilio y ElevenLabs; **no** reemplaza al backend de voz.
 - **Next.js** (App Router) + **TypeScript** + **Tailwind CSS** + **shadcn/ui** + **Recharts**.
 - **Auth**: Supabase Auth con múltiples admins nominados, confirmación de email +
   **MFA TOTP** (ver ADR-013, RESUELTA: el PO confirmó TOTP), signup público deshabilitado.
-- **Despliegue**: Railway con **dos procesos**: app Next.js + **worker** persistente
-  (`setInterval` válido para sync y purga).
+- **Despliegue**: Dokploy con **dos Applications** (`web` + `worker` persistente)
+  desde el mismo repo vía `Dockerfile` multi-stage (ADR-028).
 
 ### Stack del backend actual (repo `senior-ia`, intacto salvo logger aditivo)
 Node.js ≥18 + Express · Claude (`claude-sonnet-4-5`) · ElevenLabs (TTS + agente
@@ -93,7 +93,7 @@ feedback, logs, etc.
 | ADR-009 | **Retención de logs: 72h** (pg_cron cada hora) | No saturar la BD. Errores que deben perdurar viven en `feedback` (`tipo = fallo_tecnico`), que no se purga. |
 | ADR-010 | **`historia_vida` excluida de RLS** | No está en la lista de lectura del plan; se cubre con cifrado a nivel de columna (ADR-020). |
 | ADR-011 | **CHECK de enums** en tablas nuevas | Codifica los enums como `CHECK` (mismo estilo que `DB.md`) para integridad. Los `CHECK` permiten `NULL`. |
-| ADR-012 | **Dos procesos en Railway** (app + worker) | El worker (cron/sync) necesita `setInterval` persistente; la app es el frontend Next.js. |
+| ADR-012 | **Dos procesos separados** (app + worker) (superado por ADR-028: Dokploy) | El worker (cron/sync) necesita `setInterval` persistente; la app es el frontend Next.js. |
 | ADR-013 | **MFA = TOTP, no Email OTP** ✅ RESUELTA | Supabase no soporta Email OTP como 2º factor nativo (solo TOTP y Phone). Se implementó TOTP (`auth.mfa.enroll/verify`). El PO **confirmó TOTP** (más seguro y nativo). Cierra la divergencia del plan "Email OTP". |
 | ADR-014 | **WhatsApp persistido localmente** ✅ IMPLEMENTADA | El PO decidió **persistir** el hilo (ya no "en vivo"). `whatsapp_mensajes` (0009) creado con retención 180 días (LFPDPPP); el worker lo sincroniza (upsert por `sid`) y `getHiloWhatsApp` sirve desde BD local. Verificado: sync funcional, 0 duplicados. |
 | ADR-015 | **`elevenlabs_conversation_id`: ligado en webhook** ⚠️ PARCIAL | Se implementó el ligado en el webhook `/elevenlabs-post-call` de `senior-ia` (repo aparte): busca el `usuario_id` más reciente con `elevenlabs_conversation_id IS NULL`. Funciona para llamadas **futuras**; las ~10 existentes requieren **backfill** (pendiente). El transcript sigue obteniéndose on-demand (`getTranscript`). |
@@ -102,13 +102,14 @@ feedback, logs, etc.
 | ADR-018 | **Ventanas de KPI (UTC rolling → Mexico_City parcial)** ⚠️ PARCIAL | "hoy" ya usa medianoche `America/Mexico_City` (UTC-6 fijo, vía `startOfTodayMexicoIso()`, ver ADR-026); "semana"/"mes" (7/30 días) y la gráfica `llamadasPorDia` siguen en UTC rodante. Falta alinear el resto a `America/Mexico_City`. |
 | ADR-019 | **`npm audit`: 1 high en Next 14/15** ⚠️ ABIERTA | Solo corregible con Next 16 (breaking). Incluye `GHSA-ffhc-5mcf-pf4q` (XSS en App Router al usar CSP con nonces). Next fijado a 14.2.35; mitigación documentada. |
 | ADR-020 | **Cifrado de columnas TCE (pgsodium + Vault)** (0008) | `memoria_usuario.contenido`, `alertas_bienestar.mensaje` e `historia_vida.contenido` se cifran con `pgsodium` (clave AEAD en Vault). **Sin validar contra proyecto vivo**; fallback documentado (cifrado en app / pgcrypto) no implementado. |
-| ADR-021 | **Rate limiting en memoria** (multi-instancia pendiente) | `src/lib/rate-limit.ts` usa almacén por instancia; en Railway con varias réplicas el límite no es global. Mejora: Upstash Redis (`@upstash/ratelimit`). Se mantiene la interfaz de funciones para no tocar `auth.ts`. |
+| ADR-021 | **Rate limiting en memoria** (multi-instancia pendiente) | `src/lib/rate-limit.ts` usa almacén por instancia; en Dokploy con varias réplicas el límite no es global. Mejora: Upstash Redis (`@upstash/ratelimit`). Se mantiene la interfaz de funciones para no tocar `auth.ts`. |
 | ADR-022 | **CI no-fail `ALLOW_AUDIT_FAIL`** | `npm audit --audit-level=high --omit=dev` no rompe el pipe (var `ALLOW_AUDIT_FAIL`, por defecto `true`) mientras exista el high de Next 14/15 (ADR-019). Deja traza como warning. |
-| ADR-023 | **Dominio default de Railway (`*.up.railway.app`)** ✅ RESUELTA (sin dominio propio por ahora) | El PO decidió NO adquirir dominio propio por ahora. Implicaciones: `allowedOrigins` = dominio Railway, HSTS **sin** `preload`/`includeSubDomains`, cookies host-only (sin `COOKIE_DOMAIN`). Re-evaluar al tener dominio propio. |
+| ADR-023 | **Dominio default de Railway (`*.up.railway.app`)** ⛔ SUPERADA por ADR-028 (migración a Dokploy) | El PO decidió NO adquirir dominio propio por ahora. Implicaciones: `allowedOrigins` = dominio Railway, HSTS **sin** `preload`/`includeSubDomains`, cookies host-only (sin `COOKIE_DOMAIN`). Re-evaluar al tener dominio propio. |
 | ADR-024 | **Bug crítico de paginación Twilio: parámetros camelCase** ✅ CORREGIDO | En `src/lib/twilio.ts` se pasaban params PascalCase (`PageSize`, `StartTime>`, `PageToken`) que el SDK Twilio **ignora** (espera camelCase: `pageSize`, `startTimeAfter`, `pageToken`). Causaba loop infinito en `syncWhatsAppMessages` y cuelgue en `syncLlamadas` ("worker mudo", `logs` vacío). Corregido con paginación nativa `page.nextPage()` + camelCase + `withNetworkTimeout` (20–30s). Verificado: sync ~3s, 0 duplicados, `logs` poblado. |
 | ADR-025 | **Clave service_role formato nuevo `sb_secret_...`** ✅ VÁLIDA | El `.env` usa la service_role en formato nuevo (`sb_secret_...`), válido en Supabase (formato actual de claves JWT service role). URL `https://itgsvcifzkhxsnkhqkww.supabase.co`. Supabase y Twilio responden correctamente; no requiere el prefijo legacy `eyJ...`. |
 | ADR-026 | **Bug `hoyIso` en `resumen.ts`** ✅ CORREGIDO | `isoDaysAgo(0)` devolvía "ahora" en vez de "inicio de hoy", dejando `llamadas.hoy`, `usuarios.nuevosHoy` y `gasto.hoy` en 0. Corregido con helper `startOfTodayMexicoIso()` (medianoche `America/Mexico_City`, UTC-6 fijo, sin DST). Ver ADR-018 (resto de ventanas siguen UTC). |
 | ADR-027 | **Borrado definitivo de usuarios: hard delete, supresión por hash y auditoría redactada** 🟡 IMPLEMENTADA, PENDIENTE DE STAGING/PRODUCCIÓN | RPC transaccional única (7 parámetros) que borra perfil/salud/conversación, anonimiza llamadas/WhatsApp, registra supresión HMAC-SHA256 y redacta la auditoría; worker con keyset y scope temporal; `ANONYMIZATION_PEPPER` compartido web/worker. Alternativas descartadas: `ON DELETE CASCADE` global, solo baja lógica, snapshots con PII y supresión con teléfono en claro. Quedan residuos C1-R1–C1-R9 y C2-R1–C2-R4. Ver detalle abajo. |
+| ADR-028 | **Migración Railway → Dokploy con dos Applications y Dockerfile multi-stage** 🟡 IMPLEMENTADA EN REPO, PENDIENTE DEPLOY | Dokploy no tiene Procfile de dos procesos: se usa un `Dockerfile` multi-stage con targets `web` (`next start`, puerto 3000, healthcheck `/api/health`) y `worker` (`npm run worker`, sin puerto). Dos Applications desde el mismo repo; `NEXT_PUBLIC_SUPABASE_URL` como Build Time Argument (se incrusta en el bundle) y en Environment; el resto de variables solo en Environment. Sin datos locales que migrar (todo en Supabase): el cutover es DNS y el rollback es repuntar a Railway. `railway.json`/`Procfile` se conservan hasta ~48 h de estabilidad. HSTS pasa a `includeSubDomains` (dominio propio; `preload` opcional); `allowedOrigins` queda con TODO hasta conocer el hostname real. |
 
 ### ADR-027 — Borrado definitivo de usuarios: hard delete, supresión por hash y auditoría redactada
 
@@ -153,7 +154,7 @@ feedback, logs, etc.
 | Backend — sync WhatsApp + `getHiloWhatsApp` local | ✅ Completado | `backend` | `syncWhatsAppMessages` persiste (upsert por `sid`) y `getHiloWhatsApp` sirve desde BD. Verificado con sync funcional. |
 | Worker de sync (llamadas + WhatsApp) | ✅ Funcional (verificado) | `backend` | Paginación nativa Twilio (camelCase) + `withNetworkTimeout`; sync ~3s, 0 duplicados, `logs` poblado. Ver ADR-024. |
 | Feature 0011 — borrado definitivo de usuarios | 🟡 Implementado; **pendiente staging/producción** | `bd`/`backend`/`frontend` | Migración `0011`, RPC de 7 parámetros, supresión por hash, worker keyset/scope temporal, acciones `getUsuarioEliminarImpacto`/`eliminarUsuario` y diálogo de doble confirmación. Falta aplicar en Supabase real, pepper web/worker, verificación de grants/owner/`BYPASSRLS`/triggers y pruebas. Ver ADR-027. |
-| SecDevOps — dominio Railway | 🟡 Parcial | `secdevops` | `next.config.mjs` listo (HSTS sin `preload`/`includeSubDomains`; TODO en `allowedOrigins` para el dominio público de Railway). Falta setear el dominio real + cookies host-only. Ver ADR-023. |
+| SecDevOps — migración Dokploy | 🟡 Repo listo; pendiente deploy | `secdevops` | `Dockerfile` multi-stage (`web`/`worker`), `.dockerignore`, `next.config.mjs` sin hostname Railway y con HSTS `includeSubDomains`, docs actualizadas. Falta crear las 2 Applications en Dokploy, variables/build args, dominio real en `allowedOrigins` y cutover DNS. Ver ADR-028 y `CLAUDE.md` §4. |
 | Admins nominados (alta) | ⏳ Pendiente | `secdevops`/orquestador | Bootstrap 1º admin + alta de 4 (1 admin + 3 devs) vía `createAdmin`; emails pendientes. |
 
 > **⚠️ Estado del repo**: el trabajo de la **feature 0011** está **sin commit**
@@ -165,7 +166,7 @@ feedback, logs, etc.
 `master` (orquestador) → `bd` → `backend` → `frontend` → `secdevops`, con `memoria`
 manteniendo el registro en paralelo. Las delegaciones de las fases principales están
 **cerradas**; tras las decisiones del PO se reabrieron tareas derivadas (BD 0009,
-sync WhatsApp, dominio Railway, alta de admins).
+sync WhatsApp, migración a Dokploy, alta de admins).
 
 ---
 
@@ -227,7 +228,7 @@ schemas, incluido `eliminarUsuarioSchema`), `phone` (E.164 espejo JS), `paginati
 `conUsuarioResuelto`), `rate-limit` (login/MFA + lockout) y `anonymization`
 (`hashTelefonoE164`, `maskTelefono`, `isAnonymizationConfigured`; solo servidor/worker).
 
-**Worker (`src/worker/`)**: `index.ts` (entrada Railway `npm run worker`, `setInterval`
+**Worker (`src/worker/`)**: `index.ts` (entrada Dokploy/Docker `npm run worker`, `setInterval`
 configurable por `WORKER_SYNC_INTERVAL_MS`, primera corrida inmediata) + `sync.ts`
 (`syncLlamadas` upsert idempotente por `twilio_call_sid` con cursor `StartTime >` y
 solape 5 min + backfill inicial 24h; `syncWhatsAppMessages` persiste en `whatsapp_mensajes`
@@ -437,15 +438,14 @@ Historial local persistente de mensajes WhatsApp (decisión del PO, ADR-014). **
    Supabase vivo. Requiere: extensiones habilitadas, manejo de **datos previos en claro**
    (volcado/reinserción), y confirmar que PostgREST devuelve el texto descifrado. Fallback
    (cifrado en app / pgcrypto) **documentado pero no implementado**. Ver ADR-020.
-3. **Rate limiting en memoria** — almacén por instancia; en Railway multi-instancia el
+3. **Rate limiting en memoria** — almacén por instancia; en Dokploy multi-instancia el
    límite **no es global** (un atacante podría rotar réplicas). Mejora: Upstash Redis.
    Ver ADR-021, `SECURITY.md` §11 y `CLAUDE.md` §8.
 4. **MFA TOTP vs Email OTP** — ✅ resuelto por el PO (TOTP confirmado). Ver ADR-013.
-5. **HSTS con dominio Railway default** — el PO decidió usar `*.up.railway.app` (sin
-   dominio propio). `next.config.mjs` ya está corregido (HSTS **sin** `preload`/
-   `includeSubDomains`, TODO en `allowedOrigins` para el dominio público). Falta setear
-   el dominio real `https://<app>.up.railway.app` antes del primer deploy. Ver ADR-023
-   y `CLAUDE.md` §4.
+5. **Hostname de Dokploy en `allowedOrigins`** — `next.config.mjs` ya no tiene el host de
+   Railway y HSTS usa `includeSubDomains` (dominio propio; confirmar que todos los
+   subdominios sirven HTTPS). Falta agregar el hostname público real del servicio `web`
+   en `ALLOWED_ACTION_ORIGINS` antes del deploy. Ver ADR-028 y `CLAUDE.md` §4.
 6. **`glob` (dev-only)** — el audit completo (con dev) añade 3 high más vía `glob@10`
    arrastrado por `eslint-config-next@14`. Solo build/CI, no runtime; excluido del audit
    de CI con `--omit=dev`. Ver `CLAUDE.md` §7.
@@ -530,22 +530,29 @@ producción** sin completar el checklist de §7.
 - [ ] **Verificar que el backend de voz no usa llaves `anon`/`authenticated`** contra las tablas con RLS antes de aplicar 0005 en prod.
 - [ ] **Migración 0008 con datos previos**: confirmar datos en claro en las columnas a cifrar
       y ejecutar el procedimiento de volcado/reinserción (ver `0008` y README §9) antes de aplicar.
-- [ ] **Variables de entorno** (Railway, dashboard): `NEXT_PUBLIC_SUPABASE_URL`,
+- [ ] **Variables de entorno** (Dokploy, dashboard): `NEXT_PUBLIC_SUPABASE_URL`,
       `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` (opcional), `TWILIO_ACCOUNT_SID`,
       `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `ELEVENLABS_API_KEY`,
       `ELEVENLABS_AGENT_ID`, `WORKER_SYNC_INTERVAL_MS`, `WORKER_LOGS_PURGE_ENABLED`,
       `RATE_LIMIT_LOGIN_*`, `RATE_LIMIT_MFA_*`, `ANONYMIZATION_PEPPER` (0011; mínimo 32,
-      **mismo valor en web y worker**), y opcionales de cookie (`COOKIE_SECURE`;
-      **sin** `COOKIE_DOMAIN`, cookies host-only en Railway). Ver `.env.example`.
-- [ ] **Railway — dos servicios** (`web` + `worker`): `web` = `npm run start` + healthcheck
-      `/api/health`; `worker` = `npm run worker` sin puerto/healthcheck HTTP. Ver `railway.json`,
-      `Procfile` y `CLAUDE.md` §4.
-- [ ] **`allowedOrigins` en `next.config.mjs`**: la config ya está lista (HSTS **sin**
-      `preload`/`includeSubDomains`; TODO en `allowedOrigins` para el dominio público de
-      Railway `https://<app>.up.railway.app`, sin dominio propio, ADR-023). Solo falta
-      reemplazar `<app>` por el nombre real del servicio y descomentar antes del primer
-      deploy. El hostname interno `*.railway.internal` fue **eliminado** (no va en
-      `allowedOrigins`, que espera el dominio PÚBLICO).
+      **mismo valor en web y worker**), y opcionales de cookie (`COOKIE_SECURE=true`;
+      **sin** `COOKIE_DOMAIN`, cookies host-only). Ver `.env.example`.
+- [ ] **Dokploy — dos Applications** (`web` + `worker`) con Build Type = Dockerfile,
+      Dockerfile Path = `Dockerfile`, Context = `.`: `web` con Build Stage `web` (o vacío),
+      dominio Let's Encrypt al puerto 3000 y healthcheck `/api/health`; `worker` con
+      Build Stage `worker`, sin dominio ni puerto/healthcheck HTTP. Ver `Dockerfile` y
+      `CLAUDE.md` §4.
+- [ ] **`NEXT_PUBLIC_SUPABASE_URL` como Build Time Argument** en la app `web` (además de
+      Environment): Next la incrusta en el bundle cliente en `npm run build`. No pasar
+      secretos como build args.
+- [ ] **`allowedOrigins` en `next.config.mjs`**: agregar el hostname público real del
+      servicio `web` en `ALLOWED_ACTION_ORIGINS` (sin `https://`) antes del deploy en prod;
+      el hostname de Railway fue eliminado. HSTS usa `includeSubDomains` (confirmar que
+      todos los subdominios sirven HTTPS; `preload` solo tras registrar el dominio).
+- [ ] **Cutover**: desplegar en Dokploy con dominio temporal, probar login+MFA, server
+      actions, PDF (logo `src/assets/logo.png`), `/api/health` y worker; cambiar DNS con
+      TTL bajo; apagar Railway tras ~48 h estables y eliminar `railway.json`/`Procfile`.
+      Rollback = repuntar DNS a Railway.
 - [ ] **CI**: confirmar var de repo `ALLOW_AUDIT_FAIL` (por defecto `true`) para el paso de
       audit no-fail (ADR-022).
 - [ ] **Alta de admins nominados**: bootstrap del 1º admin y alta de los 4 (1 admin +
@@ -587,7 +594,7 @@ producción** sin completar el checklist de §7.
       la UI no está disponible.
 - [ ] **Logs del worker**: sin teléfonos completos (solo `***1234`), sin
       warning repetido de supresión desactivada; revisar errores de
-      Supabase/Twilio y retención de Railway.
+      Supabase/Twilio y retención de Dokploy/Docker.
 - [ ] **Aprobación escrita de PO/legal**: riesgos residuales
       C1-R1–C1-R9 y C2-R1–C2-R4, alcance (no cubre `auth.users`,
       `contratantes` ni copias externas) y política de retención. Sin esta
@@ -603,7 +610,7 @@ producción** sin completar el checklist de §7.
 |---|---|---|---|
 | 1 | MFA: TOTP vs Email OTP | ✅ RESUELTA | **TOTP** (más seguro y nativo en Supabase). Ver ADR-013. |
 | 2 | Admins nominados | 🟡 PARCIALMENTE RESUELTA | **1 admin + 3 devs**, todos con **permisos completos** (rol único `admin`; la distinción admin/dev es humana, no de permisos). **Emails pendientes de recibir**; falta bootstrap del primer admin + alta de los 4 vía `createAdmin`/script. Sin rol "dev" diferenciado por ahora. |
-| 3 | Dominio de producción | ✅ RESUELTA | **Sin dominio propio** por ahora → dominio default Railway (`*.up.railway.app`). HSTS sin `preload`/`includeSubDomains`, `allowedOrigins` = Railway, cookies host-only (sin `COOKIE_DOMAIN`). Re-evaluar al tener dominio propio. Ver ADR-023. |
+| 3 | Dominio de producción | 🔄 REABIERTA por migración a Dokploy | Antes: dominio default Railway (ADR-023, superada). Ahora: Dokploy bajo dominio propio; falta definir el hostname real y ponerlo en `allowedOrigins`. HSTS `includeSubDomains` (sin `preload`), cookies host-only (`COOKIE_DOMAIN` vacío). Ver ADR-028. |
 | 4 | Persistencia de WhatsApp | ✅ RESUELTA | **Persistir localmente**: tabla `whatsapp_mensajes` (0009) + sync en el worker + retención 180 días (LFPDPPP). Ver ADR-014. |
 | 5 | Origen de `elevenlabs_conversation_id` | 🟡 PARCIAL | Implementado el ligado en el webhook `/elevenlabs-post-call` de `senior-ia` (por `usuario_id` más reciente con `elevenlabs_conversation_id IS NULL`). Cubre llamadas **futuras**; **backfill pendiente** de ~10 llamadas existentes. Ver ADR-015. |
 
@@ -612,9 +619,9 @@ producción** sin completar el checklist de §7.
    del primer admin y alta vía `createAdmin`/script (todos rol `admin`).
 2. **Backfill de `elevenlabs_conversation_id`** — ~10 llamadas existentes sin ligar; el
    webhook de `senior-ia` solo liga llamadas futuras (ADR-015).
-3. **Ajuste de dominio Railway**: setear el dominio real en `next.config.mjs`
-   (`allowedOrigins`) y confirmar cookies host-only. La config ya está lista (HSTS sin
-   `preload`/`includeSubDomains`). Ver ADR-023.
+3. **Ajuste de dominio Dokploy**: setear el hostname real en `next.config.mjs`
+   (`ALLOWED_ACTION_ORIGINS`) y confirmar cookies host-only. HSTS quedó con
+   `includeSubDomains` (sin `preload`); confirmar HTTPS en subdominios. Ver ADR-028.
 4. **Números no mexicanos / `whatsapp:+521...` sin ligar** — el ligado por E.164 solo
    cubre mexicanos; se loguea warning y el registro queda con `usuario_id NULL`. Evaluar
    cobertura para números internacionales (ADR-007/ADR-015).
@@ -630,11 +637,17 @@ producción** sin completar el checklist de §7.
 
 ---
 
-*Última actualización: 2026-10-19 — feature **0011 (borrado definitivo de usuarios)**
+*Última actualización: 2026-12-18 — **migración Railway → Dokploy (ADR-028)** preparada en
+el repo: `Dockerfile` multi-stage (`web`/`worker`), `.dockerignore`, `next.config.mjs` sin
+hostname Railway (HSTS con `includeSubDomains`, TODO de `allowedOrigins` para el hostname
+real de Dokploy), docs/checklist actualizados. Pendiente: crear las dos Applications en
+Dokploy, cargar variables/build args, dominio real y cutover DNS. Sin cambios de datos
+(todo en Supabase).*
+
+*Estado previo (2026-10-19) — feature **0011 (borrado definitivo de usuarios)**
 documentada como **implementada en código y documentación, pendiente de staging/producción**:
 RPC de 7 parámetros, supresión por hash HMAC (`telefonos_suprimidos`), anonimización de
 llamadas/WhatsApp, auditoría redactada, worker con keyset/scope temporal y diálogo de doble
 confirmación. Falta aplicar `0011` en Supabase real, configurar `ANONYMIZATION_PEPPER` en
 web+worker, verificar grants/owner/`BYPASSRLS`/triggers y ejecutar las pruebas de staging;
-la feature **no está habilitada en producción**. Estado previo: fases base completadas y
-build Next.js **verde** (14.2.35, 17 páginas); el trabajo de 0011 está **sin commit**.*
+la feature **no está habilitada en producción**.*

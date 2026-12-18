@@ -22,8 +22,9 @@
  *
  * Logo:
  *   - Asset: `src/assets/logo.png` (relativo a la raíz del repo). El deploy de
- *     producción corre `next start` desde la raíz (Railway), por lo que
- *     `process.cwd()` resuelve la ruta del asset. Si el archivo no existe, está
+ *     producción (Docker/Dokploy) corre `next start` desde `/app`, por lo que
+ *     `process.cwd()` resuelve la ruta del asset (el stage `web` copia
+ *     `src/assets`). Si el archivo no existe, está
  *     corrupto o su formato no es incrustable (PNG/JPEG por magic bytes), el PDF
  *     se genera SIN logo y solo se emite un `console.warn` (nunca se lanza).
  *   - Se lee una vez por proceso (caché de módulo) y se incrusta una vez por

@@ -23,13 +23,13 @@
 El navegador **solo** habla con el servidor Next.js. No se expone ninguna
 `anon` key ni cliente Supabase al navegador.
 
-> **Dominio (decisión temporal)**: mientras no exista dominio propio se usa el
-> dominio default de Railway (`*.up.railway.app`), que es **compartido**. Por
-> eso HSTS se emite **sin `preload` ni `includeSubDomains`** (solo
-> `max-age=63072000`) y las cookies son **host-only** (`COOKIE_DOMAIN` vacío).
-> Al migrar a dominio propio (p. ej. `admin.senior-ia.mx`), re-activar
-> `includeSubDomains` + `preload`, setear `COOKIE_DOMAIN=.senior-ia.mx` y
-> actualizar `allowedOrigins`. Ver `next.config.mjs` y `CLAUDE.md` §4.
+> **Dominio (migración a Dokploy)**: el dashboard se despliega en Dokploy bajo
+> dominio propio. HSTS se emite con `max-age=63072000; includeSubDomains` (sin
+> `preload` hasta registrar el dominio en hstspreload.org; si se usara un
+> dominio genérico compartido, quitar `includeSubDomains`). Cookies **host-only**
+> (`COOKIE_DOMAIN` vacío, `COOKIE_SECURE=true`). Agregar el hostname público
+> real del servicio `web` en `allowedOrigins`. Ver `next.config.mjs`,
+> `CLAUDE.md` §4 y ADR-028 en `MEMORIA.md`.
 
 ---
 
@@ -435,7 +435,7 @@ moderate) de Next y su cadena, sin cambio por esta feature.
   acepta `usuario_id` sin FK, una inserción concurrente podría sobrevivir al
   `DELETE`; verificar las FKs del esquema base.
 - `logs` se purga a las 72 h y el worker enmascara teléfonos en sus warnings,
-  pero los mensajes de error de Supabase/Twilio, los logs de Railway/Next y los
+  pero los mensajes de error de Supabase/Twilio, los logs de Dokploy/Next y los
   SIDs pueden contener datos correlacionables. Revisar retención y acceso.
 - `auth.users`, `contratantes` (aunque el adulto sea el contratante), caches del
   backend de voz, analítica, exportaciones ya descargadas, correos y copias de
@@ -550,7 +550,7 @@ El detalle SQL de verificación está en `supabase/README.md` §10.3.
   worker del dashboard enmascara los teléfonos de sus advertencias con
   `maskTelefono` (`***1234`) desde la remediación 0011. Persisten como riesgo
   residual los mensajes de error de Supabase/Twilio, los logs de
-  Railway/Next, los SIDs y cualquier otro dato correlacionable; `logs` se purga
+  Dokploy/Next, los SIDs y cualquier otro dato correlacionable; `logs` se purga
   a las 72 h. Revisar el acceso y la retención de la plataforma (ver §5.1).
 - **Redacción en UI/exportaciones**: el dashboard muestra PII solo a admins
   autenticados (nunca público). Cualquier exportación debe pasar por el mismo
@@ -567,11 +567,11 @@ El detalle SQL de verificación está en `supabase/README.md` §10.3.
 
 ## 8. Secretos y gestión de claves
 
-- Solo en variables de entorno **server-side** (Railway). Nunca en el bundle
+- Solo en variables de entorno **server-side** (Dokploy). Nunca en el bundle
   del cliente, nunca en el repo (ver `.gitignore` y `.env.example`).
 - **Separación de entornos**: dev / staging / prod con secretos distintos.
 - **Rotación**: al rotar una clave (Twilio/ElevenLabs/Supabase), actualizar
-  Railway y reiniciar los servicios. La rotación de la clave de Vault se trata
+  Dokploy y reiniciar los servicios. La rotación de la clave de Vault se trata
   en `supabase/README.md` §9.2.
 - **`ANONYMIZATION_PEPPER` (0011)**: secreto solo servidor, mínimo 32
   caracteres aleatorios (`openssl rand -base64 48`), **mismo valor en `web` y

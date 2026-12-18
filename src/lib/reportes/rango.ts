@@ -8,7 +8,7 @@
  *   - México usa UTC-6 fijo (eliminó el horario de verano en 2022, sin DST);
  *     "medianoche local" es siempre 06:00 UTC del mismo día. Mismo concepto
  *     que `startOfTodayMexicoIso()` de `src/actions/resumen.ts` (ADR-026).
- *   - El formateo en español NO usa `Intl`/ICU (locale en Railway no es
+ *   - El formateo en español NO usa `Intl`/ICU (locale en Node/contenedor no es
  *     determinista): arrays propios de meses abreviados.
  *   - El rango es semiabierto [desdeIso, hastaIso): `hastaIso` nunca se incluye.
  *

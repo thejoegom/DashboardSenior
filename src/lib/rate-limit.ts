@@ -11,7 +11,7 @@ import { RateLimitError } from "@/lib/errors";
  * - Configurable por variables de entorno (límites, ventana y lockout).
  *
  * ⚠️ LIMITACIÓN CONOCIDA (despliegue multi-instancia):
- *    Este almacén es EN MEMORIA (por proceso/instancia). En Railway con varias
+ *    Este almacén es EN MEMORIA (por proceso/instancia). En Dokploy con varias
  *    réplicas de `web`, cada réplica mantiene su propio contador, por lo que el
  *    límite NO es global y un atacante podría rotar réplicas (aunque el límite
  *    por email persiste dentro de cada réplica que lo atiende).

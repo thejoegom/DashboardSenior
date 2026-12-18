@@ -1,6 +1,6 @@
 /**
  * =============================================================================
- * Worker de sync — proceso separado (Railway, `npm run worker`).
+ * Worker de sync — proceso separado (Dokploy, `npm run worker`).
  * -----------------------------------------------------------------------------
  * Responsabilidades:
  *   1. Sync de LLAMADAS Twilio -> `public.llamadas` (upsert idempotente por

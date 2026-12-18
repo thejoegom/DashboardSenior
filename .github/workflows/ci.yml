@@ -18,8 +18,8 @@ jobs:
     env:
       # `next build` NO necesita secretos reales (la capa env es perezosa y el
       # middleware arranca sin configuración). Se usan placeholders para evitar
-      # que el build falle en un entorno limpio. Railway provee los valores
-      # reales en su propio despliegue.
+      # que el build falle en un entorno limpio. Dokploy provee los valores
+      # reales en su propio despliegue (Environment + Build Time Arguments).
       NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co' }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ vars.SUPABASE_SERVICE_ROLE_KEY || 'service_role_placeholder' }}
 

@@ -211,7 +211,7 @@ En la práctica, con Supabase Auth **no** se crean roles por usuario; el mecanis
 ### Fallback si `pg_cron` no está disponible
 
 Si el plan de Supabase no permite extensiones, usar el **worker/scheduler** de
-Railway (el plan ya contempla un `setInterval`):
+Dokploy (el plan ya contempla un `setInterval`):
 
 ```js
 setInterval(async () => {
@@ -392,7 +392,7 @@ Si el plan/entorno no expone pgsodium, la migración 0008 **falla en el
 Opciones en orden de preferencia:
 
 1. **Cifrado en la aplicación** (recomendado como fallback): cifrar/descifrar
-   en el servidor con una clave gestionada por el gestor de secretos de Railway
+   en el servidor con una clave gestionada por las variables de entorno de Dokploy
    (p. ej. `libsodium`/`@noble/ciphers` XChaCha20-Poly1305) y guardar el
    ciphertext en la columna. La BD nunca ve el texto en claro.
 2. **pgcrypto** (último recurso): `pgp_sym_encrypt`/`pgp_sym_decrypt` con un

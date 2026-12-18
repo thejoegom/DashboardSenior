@@ -1,0 +1,19 @@
+# Dependencias y artefactos locales (se reconstruyen en el build)
+node_modules
+.next
+*.tsbuildinfo
+npm-debug.log*
+
+# Secretos: nunca entrar al contexto de build
+.env*
+
+# Repo/CI/docs fuera de la imagen
+.git
+.gitignore
+.github
+.opencode
+supabase
+scripts
+*.md
+railway.json
+Procfile

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 /**
- * Health check para Railway (el middleware lo excluye de auth).
+ * Health check para Dokploy/Docker (el middleware lo excluye de auth).
  * No requiere credenciales: solo confirma que el proceso web está vivo.
  */
 export async function GET() {
